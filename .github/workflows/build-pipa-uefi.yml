@@ -72,20 +72,21 @@ jobs:
           rm -f Mu-pipa.img
 
           echo "=== Building Mu-pipa-RELEASE-SB.img (ENABLE_SECUREBOOT=1, built-in Silicium keys) ==="
-          # Silicon/Silicium/OpensslPkg predates the 2026/08 Mu_Basecore bump (missing AuthenticodeVerifyEx/etc.),
-          # so pin the 3 Project Mu submodules + MuPatches to the matched pre-2026/08 commits (277b8ee).
-          git -C Mu_Basecore fetch --depth=1 origin 562c0927ef7bfc65d26d9caf322e569ccb23b6a9 || git -C Mu_Basecore fetch origin
-          git -C Mu_Basecore checkout --force 562c0927ef7bfc65d26d9caf322e569ccb23b6a9
-          git -C Common/Mu fetch --depth=1 origin d491bf02de6974425e247e4b7d33a99b6d66d225 || git -C Common/Mu fetch origin
-          git -C Common/Mu checkout --force d491bf02de6974425e247e4b7d33a99b6d66d225
-          git -C Common/Mu_OEM_Sample fetch --depth=1 origin 15c43745132537ef047d0fac6403ed78e520f3f8 || git -C Common/Mu_OEM_Sample fetch origin
-          git -C Common/Mu_OEM_Sample checkout --force 15c43745132537ef047d0fac6403ed78e520f3f8
-          for p in Auth-Service.patch Boot-Manager.patch Timer.patch Usb-Bus.patch; do
-            curl -fsSL "https://raw.githubusercontent.com/Project-Silicium/Mu-Silicium/277b8eee70d11504d2e5851857f7d35ba8ae96dd/Resources/MuPatches/${p}" -o "Resources/MuPatches/${p}"
-          done
-          python3 build_uefi.py -d pipa -r RELEASE -s -c
-          cp Mu-pipa.img out/Mu-pipa-RELEASE-SB.img
-          rm -f Mu-pipa.img
+          rm -rf Build
+          # Silicon/Silicium/OpensslPkg predates the 2026/08 Mu_Basecore bump (ArmLib move + AuthenticodeVerifyEx),
+          # so build the SB variant from matched pre-2026/08 commit 277b8ee with pipaPkg boot fixes + pipa_k ACPI.
+          git clone https://github.com/Project-Silicium/Mu-Silicium.git ../Mu-Silicium-SB
+          git -C ../Mu-Silicium-SB checkout 277b8eee70d11504d2e5851857f7d35ba8ae96dd
+          git -C ../Mu-Silicium-SB submodule update --init --recursive --depth=1 || git -C ../Mu-Silicium-SB submodule update --init --recursive
+          cp Platforms/Xiaomi/pipaPkg/Include/APRIORI.inc ../Mu-Silicium-SB/Platforms/Xiaomi/pipaPkg/Include/APRIORI.inc
+          cp Platforms/Xiaomi/pipaPkg/Library/MemoryMapLib/MemoryMapLib.c ../Mu-Silicium-SB/Platforms/Xiaomi/pipaPkg/Library/MemoryMapLib/MemoryMapLib.c
+          mkdir -p ../Mu-Silicium-SB/Silicium-ACPI/Platforms/Xiaomi/pipa_k
+          cp -r Silicium-ACPI/Platforms/Xiaomi/pipa_k/* ../Mu-Silicium-SB/Silicium-ACPI/Platforms/Xiaomi/pipa_k/
+          sed -i 's|pipa/AcpiTables.inf|pipa_k/AcpiTables.inf|g' ../Mu-Silicium-SB/Platforms/Xiaomi/pipaPkg/pipa.fdf
+          sed -i 's|pipa/AcpiTables.inf|pipa_k/AcpiTables.inf|g' ../Mu-Silicium-SB/Platforms/Xiaomi/pipaPkg/pipa.dsc
+          (cd ../Mu-Silicium-SB && python3 build_uefi.py -d pipa -r RELEASE -s)
+          cp ../Mu-Silicium-SB/Mu-pipa.img out/Mu-pipa-RELEASE-SB.img
+          rm -rf ../Mu-Silicium-SB
 
           (cd out && sha256sum *.img > SHA256SUMS.txt)
           ls -lh out/
