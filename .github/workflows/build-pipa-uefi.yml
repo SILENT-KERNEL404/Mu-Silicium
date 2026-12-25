@@ -1,0 +1,109 @@
+name: Build and Release Xiaomi Pad 6 (pipa) UEFI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Platforms/Xiaomi/pipaPkg/**'
+      - 'Silicium-ACPI'
+      - '.github/workflows/build-pipa-uefi.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional release tag (leave empty to auto-generate)
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-pipa:
+    name: Build pipa_k UEFI (RELEASE/DEBUG NOSB + RELEASE SB)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Mu-Silicium
+        uses: actions/checkout@v4
+
+      - name: Initialize submodules and clone woa-pipa-v2
+        run: |
+          git submodule update --init --recursive --depth=1 || git submodule update --init --recursive
+          git clone --depth=1 https://github.com/nishant713/woa-pipa-v2.git ../woa-pipa-v2
+
+      - name: Generate pipa_k Kona-ID ACPI and verify boot fixes
+        run: |
+          mkdir -p Silicium-ACPI/Platforms/Xiaomi/pipa_k
+          python3 ../woa-pipa-v2/acpi/make_pipa_k.py \
+            Silicium-ACPI/Platforms/Xiaomi/pipa/DSDT.aml \
+            Silicium-ACPI/Platforms/Xiaomi/pipa_k/DSDT.aml \
+            --ufs-rails --ufs-dep-scm --pkg-fix --qpep-crs \
+            --pipa-qup --pipa-i2c15 --pipa-bklt --pipa-spi4 \
+            --pipa-bt --pipa-wpwr --pipa-bt-own
+          cp ../woa-pipa-v2/acpi/pipa_k/AcpiTables.inf Silicium-ACPI/Platforms/Xiaomi/pipa_k/
+          sed -i 's|pipa/AcpiTables.inf|pipa_k/AcpiTables.inf|g' Platforms/Xiaomi/pipaPkg/pipa.fdf
+          sed -i 's|pipa/AcpiTables.inf|pipa_k/AcpiTables.inf|g' Platforms/Xiaomi/pipaPkg/pipa.dsc
+          grep -n "pipa_k/AcpiTables.inf" Platforms/Xiaomi/pipaPkg/pipa.fdf Platforms/Xiaomi/pipaPkg/pipa.dsc
+          grep -q "RamManagerDxe.inf" Platforms/Xiaomi/pipaPkg/Include/APRIORI.inc
+          grep -q "QTEE" Platforms/Xiaomi/pipaPkg/Library/MemoryMapLib/MemoryMapLib.c
+          grep -q "CPU Vectors" Platforms/Xiaomi/pipaPkg/Library/MemoryMapLib/MemoryMapLib.c
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          bash ./setup_env.sh -p apt
+
+      - name: Build pipa UEFI variants
+        run: |
+          set -euo pipefail
+          mkdir -p out
+
+          echo "=== Building Mu-pipa-RELEASE-NOSB.img (ENABLE_SECUREBOOT=0) ==="
+          python3 build_uefi.py -d pipa -r RELEASE
+          cp Mu-pipa.img out/Mu-pipa-RELEASE-NOSB.img
+          cp Mu-pipa.img out/Mu-pipa.img
+          rm -f Mu-pipa.img
+
+          echo "=== Building Mu-pipa-DEBUG-NOSB.img (ENABLE_SECUREBOOT=0, on-screen log) ==="
+          python3 build_uefi.py -d pipa -r DEBUG -c
+          cp Mu-pipa.img out/Mu-pipa-DEBUG-NOSB.img
+          rm -f Mu-pipa.img
+
+          echo "=== Building Mu-pipa-RELEASE-SB.img (ENABLE_SECUREBOOT=1, built-in Silicium keys) ==="
+          python3 build_uefi.py -d pipa -r RELEASE -s -c
+          cp Mu-pipa.img out/Mu-pipa-RELEASE-SB.img
+          rm -f Mu-pipa.img
+
+          (cd out && sha256sum *.img > SHA256SUMS.txt)
+          ls -lh out/
+          cat out/SHA256SUMS.txt
+
+      - name: Upload UEFI artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipa-uefi-images
+          path: out/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-pipa-uefi-v$(date -u +%y%m.%d)-r${GITHUB_RUN_NUMBER}}"
+          gh release create "$TAG" out/* \
+            -R "$REPO" \
+            --title "Xiaomi Pad 6 (pipa) UEFI (${TAG})" \
+            --notes "Standalone **Xiaomi Pad 6 (\`pipa\`, \`pipa_k\` Kona-ID ACPI)** UEFI images built from \`SILENT-KERNEL404/Mu-Silicium\`:
+
+          - **\`Mu-pipa-RELEASE-NOSB.img\`** (also \`Mu-pipa.img\`) — Release, **Secure Boot OFF** (\`ENABLE_SECUREBOOT=0\`) — recommended for test-signed \`pipa\` drivers
+          - **\`Mu-pipa-DEBUG-NOSB.img\`** — Debug with on-screen DXE boot log, **Secure Boot OFF** (\`ENABLE_SECUREBOOT=0\`)
+          - **\`Mu-pipa-RELEASE-SB.img\`** — Release, **Secure Boot ON** (\`ENABLE_SECUREBOOT=1\`, built-in Project Silicium PK/KEK + \`SiPolicy.p7b\`) — requires drivers signed by a trusted key in \`SiPolicy.p7b\`
+          - **\`SHA256SUMS.txt\`** — SHA-256 verification checksums
+
+          Test boot safely without flashing:
+          \`\`\`bash
+          fastboot boot Mu-pipa-RELEASE-NOSB.img
+          \`\`\`"
