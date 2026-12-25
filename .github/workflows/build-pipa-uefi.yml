@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'Platforms/Xiaomi/pipaPkg/**'
+      - 'Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc'
       - 'Silicium-ACPI'
       - '.github/workflows/build-pipa-uefi.yml'
   workflow_dispatch:
