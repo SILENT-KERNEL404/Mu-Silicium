@@ -72,6 +72,17 @@ jobs:
           rm -f Mu-pipa.img
 
           echo "=== Building Mu-pipa-RELEASE-SB.img (ENABLE_SECUREBOOT=1, built-in Silicium keys) ==="
+          # Silicon/Silicium/OpensslPkg predates the 2026/08 Mu_Basecore bump (missing AuthenticodeVerifyEx/etc.),
+          # so pin the 3 Project Mu submodules + MuPatches to the matched pre-2026/08 commits (277b8ee).
+          git -C Mu_Basecore fetch --depth=1 origin 562c0927ef7bfc65d26d9caf322e569ccb23b6a9 || git -C Mu_Basecore fetch origin
+          git -C Mu_Basecore checkout --force 562c0927ef7bfc65d26d9caf322e569ccb23b6a9
+          git -C Common/Mu fetch --depth=1 origin d491bf02de6974425e247e4b7d33a99b6d66d225 || git -C Common/Mu fetch origin
+          git -C Common/Mu checkout --force d491bf02de6974425e247e4b7d33a99b6d66d225
+          git -C Common/Mu_OEM_Sample fetch --depth=1 origin 15c43745132537ef047d0fac6403ed78e520f3f8 || git -C Common/Mu_OEM_Sample fetch origin
+          git -C Common/Mu_OEM_Sample checkout --force 15c43745132537ef047d0fac6403ed78e520f3f8
+          for p in Auth-Service.patch Boot-Manager.patch Timer.patch Usb-Bus.patch; do
+            curl -fsSL "https://raw.githubusercontent.com/Project-Silicium/Mu-Silicium/277b8eee70d11504d2e5851857f7d35ba8ae96dd/Resources/MuPatches/${p}" -o "Resources/MuPatches/${p}"
+          done
           python3 build_uefi.py -d pipa -r RELEASE -s -c
           cp Mu-pipa.img out/Mu-pipa-RELEASE-SB.img
           rm -f Mu-pipa.img
