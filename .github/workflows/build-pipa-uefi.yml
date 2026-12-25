@@ -1,4 +1,5 @@
 name: Build and Release Xiaomi Pad 6 (pipa) UEFI
+# Standalone pipa_k UEFI builds (RELEASE/DEBUG NOSB + RELEASE SB)
 
 on:
   push:
